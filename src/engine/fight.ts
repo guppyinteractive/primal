@@ -435,6 +435,39 @@ export function changeCounter(fight: Fight, delta: number): Result {
   return { fight: f, events };
 }
 
+/** The numbers the table can set directly with Edit values. */
+export interface Values {
+  damage: number;
+  health: number;
+  struggle: number;
+  round: number;
+}
+
+/**
+ * Set the board's numbers as the table says they are, for anything the rules
+ * here don't cover. No rules run: damage doesn't wound, health doesn't change
+ * the stance or defeat the monster, struggle doesn't Unleash. The next action
+ * runs the rules as usual.
+ */
+export function setValues(fight: Fight, values: Partial<Values>): Result {
+  const f = clone(fight);
+  const events: FightEvent[] = [];
+  if (f.outcome) return { fight: f, events };
+  const whole = (n: number) => (Number.isFinite(n) ? Math.round(n) : NaN);
+  const next: Values = {
+    damage: Math.max(0, whole(values.damage ?? f.damage)),
+    health: clamp(whole(values.health ?? f.health), 1, f.startingHealth),
+    struggle: Math.max(0, whole(values.struggle ?? f.struggle)),
+    round: clamp(whole(values.round ?? f.round), 1, MAX_ROUNDS),
+  };
+  for (const key of ['damage', 'health', 'struggle', 'round'] as const) {
+    if (Number.isNaN(next[key]) || next[key] === f[key]) continue;
+    events.push({ kind: 'correction', text: `${key} ${f[key]} → ${next[key]}` });
+    f[key] = next[key];
+  }
+  return { fight: f, events };
+}
+
 /** Manual fixes that skip the rules (wrong tap, missed token). A wrong hit is undone instead. */
 export function correct(fight: Fight, field: 'health', delta: number): Result {
   const f = clone(fight);

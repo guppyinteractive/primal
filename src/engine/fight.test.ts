@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addState, attackDamage, blankStance, canAddState, changeAcceleration, changeBonus, changeCharge, changeHardening, isHardened, createFight, dealDamage, describe as text, endRound, gainStruggle,
-  changeCounter, HITS_KEPT, inflictWound, loseStruggle, monsterUpkeep, removeState, revealStance, stateCount, toughness,
+  changeCounter, HITS_KEPT, inflictWound, setValues, loseStruggle, monsterUpkeep, removeState, revealStance, stateCount, toughness,
   type Fight, type Stance,
 } from './fight';
 
@@ -428,5 +428,40 @@ describe('Korowon stance II (monster profile)', () => {
     const k1 = revealStance(createFight({ monster: 'korowon', players: 2, tier: 1 }), label(stance(2, 7), 'I')).fight;
     expect(k1.counter).toBeNull();
     expect(dealDamage(k1, 4).fight.health).toBe(9);
+  });
+});
+
+describe('Edit values', () => {
+  it('sets damage, health, struggle and round without running any rules', () => {
+    const f = fightWith(2, 10, stance(2, 7)); // toughness 4, next stance at 7, unleash at 6
+    const r = setValues(f, { damage: 9, health: 7, struggle: 6, round: 3 });
+    expect(r.fight).toMatchObject({ damage: 9, health: 7, struggle: 6, round: 3, stancePending: false, outcome: null });
+    expect(r.events.map(text)).toEqual([
+      'Correction: damage 0 → 9', 'Correction: health 10 → 7', 'Correction: struggle 0 → 6', 'Correction: round 1 → 3',
+    ]);
+    expect(r.fight.hits).toEqual([]);
+  });
+
+  it('leaves the next hit to run the rules as usual', () => {
+    const f = setValues(fightWith(2, 10, stance(2, null)), { damage: 9 }).fight;
+    const r = dealDamage(f, 1);
+    expect(r.fight.health).toBe(8);
+    expect(r.fight.damage).toBe(2);
+  });
+
+  it('keeps numbers in range and logs only what changed', () => {
+    const f = fightWith(2, 10, stance(2, null));
+    const r = setValues(f, { damage: -3, health: 0, struggle: 2.4, round: 14 });
+    expect(r.fight).toMatchObject({ damage: 0, health: 1, struggle: 2, round: 10 });
+    expect(r.events.map(text)).toEqual(['Correction: health 10 → 1', 'Correction: struggle 0 → 2', 'Correction: round 1 → 10']);
+    expect(setValues(f, { health: 30 }).fight.health).toBe(10);
+    expect(setValues(f, { damage: NaN }).events).toEqual([]);
+    expect(setValues(f, { damage: 0, health: 10 }).events).toEqual([]);
+  });
+
+  it("doesn't change a finished fight", () => {
+    const won = dealDamage(fightWith(1, 1, stance(1, null)), 1).fight;
+    expect(won.outcome).toBe('defeated');
+    expect(setValues(won, { health: 1 }).fight.health).toBe(0);
   });
 });

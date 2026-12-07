@@ -19,6 +19,7 @@ type Panel =
   | null
   | { kind: 'hit' }
   | { kind: 'menu' }
+  | { kind: 'values' }
   | { kind: 'hardened' }
   | { kind: 'log' }
   | { kind: 'state'; id: StateId }
@@ -448,6 +449,7 @@ function panelView(f: Fight): string {
   switch (panel.kind) {
     case 'hit': return hitView(f);
     case 'menu': return menuView(f);
+    case 'values': return valuesView(f);
     case 'hardened': return sheet('Hardened', `
       <p>While the hardening level is at 3:</p>
       <ul>
@@ -503,15 +505,33 @@ function hitView(f: Fight): string {
     ${shield ? `<p class="note">Enter the hit before the Shield: <strong>Shield ${shield}</strong> takes ${shield} off each hit${vuln ? ', after Vulnerable doubles it' : ''}.</p>` : ''}`);
 }
 
+/** Set damage, health, struggle and round directly. Nothing changes until Save, and then no rules run. */
+function valuesView(f: Fight): string {
+  const t = E.toughness(f);
+  const field = (name: string, label: string, value: number, min: number, max: number | null, note: string) => `
+    <label class="field"><span class="label">${label}</span>
+      <input name="${name}" type="number" inputmode="numeric" min="${min}" ${max === null ? '' : `max="${max}"`} value="${value}" required>
+      <span class="note">${note}</span></label>`;
+  return sheet('Edit values', `
+    <form data-form="values">
+      <div class="two">
+        ${field('damage', 'Damage', f.damage, 0, null, Number.isFinite(t) ? `Toughness ${t}` : 'Can\'t wound in this stance')}
+        ${field('health', 'Health', f.health, 1, f.startingHealth, `1 to ${f.startingHealth}`)}
+        ${field('struggle', 'Struggle', f.struggle, 0, null, `Unleash at ${E.unleashAt(f)}`)}
+        ${field('round', 'Round', f.round, 1, E.MAX_ROUNDS, `1 to ${E.MAX_ROUNDS}`)}
+      </div>
+      <p class="note">Saved as they are: no wounds, stance change or Unleash until the next action.</p>
+      <button class="btn primary" type="submit">Save</button>
+    </form>`);
+}
+
 function menuView(f: Fight): string {
   return sheet('Menu', `
     <div class="menu-list">
       <button class="btn" data-act="edit-stance">Edit current stance</button>
       ${f.hardening === null && !f.outcome ? '<button class="btn" data-act="add-hardening">Add the Hardening track</button>' : ''}
       ${f.charge === null && !f.outcome ? '<button class="btn" data-act="add-charge">Add the Charge track</button>' : ''}
-      <div class="row"><span class="note grow">Health correction</span>
-        <button class="btn small" data-act="health-down">−1</button>
-        <button class="btn small" data-act="health-up">+1</button></div>
+      ${f.outcome ? '' : '<button class="btn" data-act="edit-values">Edit values</button>'}
       <button class="btn" data-act="log">Log</button>
       <button class="btn" data-act="backup-all">Back up everything</button>
       <button class="btn" data-act="backup">Back up this fight</button>
@@ -671,7 +691,7 @@ root.addEventListener('click', async (ev) => {
       }
       break;
     }
-    case 'health-down': apply(E.correct(f, 'health', -1)); break;
+    case 'edit-values': panel = { kind: 'values' }; render(); break;
     case 'health-up': apply(E.correct(f, 'health', 1)); break;
     case 'wound-effect': panel = null; apply(E.inflictWound(f)); break;
     case 'edit-stance': {
@@ -753,6 +773,15 @@ root.addEventListener('submit', (ev) => {
       const hit = E.dealDamage(fight, amount, useVuln, hitBy);
       const counted = addCounter ? E.changeCounter(hit.fight, 1) : null;
       apply(counted ? { fight: counted.fight, events: [...hit.events, ...counted.events] } : hit);
+      break;
+    }
+    case 'values': {
+      if (!fight) return;
+      const num = (k: string) => Number(data.get(k));
+      const r = E.setValues(fight, { damage: num('damage'), health: num('health'), struggle: num('struggle'), round: num('round') });
+      panel = null;
+      if (r.events.length) apply(r); // nothing changed: no undo step
+      else render();
       break;
     }
     case 'stance': {
