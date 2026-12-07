@@ -380,7 +380,7 @@ describe('Korowon stance II (monster profile)', () => {
     const r = endRound(korowonII(2, 1, 23));
     expect(r.fight.damage).toBe(12);
     expect(r.events).toContainEqual({ kind: 'healed', monster: 'Korowon', amount: 11, left: 12 });
-    expect(text(r.events[0])).toBe('Korowon heals 11 damage → 12');
+    expect(text(r.events[0])).toBe('Korowon heals 11 of 23 damage');
   });
 
   it('heals nothing, and says nothing, with under 2 damage', () => {

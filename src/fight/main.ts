@@ -159,7 +159,7 @@ function queueAnnouncements(events: E.FightEvent[]): void {
       announcements.push({ what: 'REMOVE DUST', sub: 'End of the round: take all Dust tokens off the board (p. 95).', alert: false, hold: true });
     }
     if (e.kind === 'healed') {
-      announcements.push({ what: `${e.monster.toUpperCase()} HEALS`, sub: `−${e.amount} damage: half of what it had. ${e.left} left.`, alert: true, hold: true });
+      announcements.push({ what: `${e.monster.toUpperCase()} HEALS`, sub: `${e.amount} of ${e.amount + e.left} damage`, alert: true, hold: true });
     }
     if (e.kind === 'unleash') announcements.push({ what: 'UNLEASH!', sub: `All hunters suffer ${e.damageValue}`, alert: true });
     if (e.kind === 'defeated') announcements.push({ what: 'MONSTER DEFEATED', sub: '', alert: false });

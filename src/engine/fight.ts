@@ -544,7 +544,7 @@ export function describe(e: FightEvent): string {
     case 'acceleration': return `Acceleration → ${e.level}`;
     case 'charge': return `Charge → ${e.level}`;
     case 'counter': return `${e.label} → ${e.count} / ${e.target}`;
-    case 'healed': return `${e.monster} heals ${e.amount} damage → ${e.left}`;
+    case 'healed': return `${e.monster} heals ${e.amount} of ${e.amount + e.left} damage`;
     case 'bonus': return `Bonus damage → +${e.total}`;
     case 'state-removed': return `${STATE_DEFS[e.id].name} ${e.reason}`;
     case 'round': return `Round ${e.round}`;
