@@ -424,13 +424,21 @@ function woundOnce(f: Fight, events: FightEvent[], source: 'damage' | 'effect'):
     return;
   }
   const stance = currentStance(f);
-  if (stance && stance.progression !== null && f.health <= stance.progression) {
-    f.stancePending = true;
-    const by: Discarder | null = stance.resistant ? 'Resistant' : isHardened(f) ? 'Hardened' : null;
-    const discarded = by ? f.damage : 0;
-    f.damage -= discarded;
-    events.push({ kind: 'stance-complete', label: stance.label, carried: f.damage, discarded, by: discarded ? by : null });
-  }
+  if (stance && stance.progression !== null && f.health <= stance.progression) completeStance(f, events);
+}
+
+/**
+ * The current stance is complete: the next one must be revealed. Damage carries
+ * over, unless the stance is Resistant or the monster Hardened (pp. 109, 111).
+ */
+function completeStance(f: Fight, events: FightEvent[]): void {
+  const stance = currentStance(f);
+  if (!stance) return;
+  f.stancePending = true;
+  const by: Discarder | null = stance.resistant ? 'Resistant' : isHardened(f) ? 'Hardened' : null;
+  const discarded = by ? f.damage : 0;
+  f.damage -= discarded;
+  events.push({ kind: 'stance-complete', label: stance.label, carried: f.damage, discarded, by: discarded ? by : null });
 }
 
 function gainStruggleInto(f: Fight, amount: number, events: FightEvent[]): void {

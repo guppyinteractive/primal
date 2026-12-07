@@ -10,7 +10,8 @@ import { registerWorker } from '../shared/install';
 import { backUpEverything, backUpPart, currentStatus, messageHtml, statusHtml, type Message } from '../shared/backup';
 import { sectorsSvg } from '../shared/sectors';
 import { classIcon } from '../shared/class-icons';
-import { CHARGE_MONSTERS, DUST_MONSTERS, HARDENING_MONSTERS, MONSTERS, trophyFor } from '../shared/game';
+import { MONSTERS, trophyFor } from '../shared/game';
+import { monstersWith, profileFor } from '../engine/monsters';
 
 type Fight = E.Fight;
 
@@ -154,7 +155,7 @@ function queueAnnouncements(events: E.FightEvent[]): void {
         hold: true,
       });
     }
-    if (e.kind === 'round' && fight && DUST_MONSTERS.includes(trophyFor(fight.monster) ?? '')) {
+    if (e.kind === 'round' && fight && profileFor(fight.monster).dust) {
       announcements.push({ what: 'REMOVE DUST', sub: 'End of the round: take all Dust tokens off the board (p. 95).', alert: false, hold: true });
     }
     if (e.kind === 'unleash') announcements.push({ what: 'UNLEASH!', sub: `All hunters suffer ${e.damageValue}`, alert: true });
@@ -261,18 +262,18 @@ function setupView(): string {
         ${campaignField}
         <div class="field"><span class="label">Hardening track</span>
           <label class="toggle radio"><input name="hardening" type="checkbox" ${hasHardening(monster) ? 'checked' : ''}> On the monster board</label>
-          <span class="note">${HARDENING_MONSTERS.join(' and ')} (p. 95). You can also add it later from the menu.</span></div>
+          <span class="note">${monstersWith('hardening').join(' and ')} (p. 95). You can also add it later from the menu.</span></div>
         <div class="field"><span class="label">Charge track</span>
           <label class="toggle radio"><input name="charge" type="checkbox" ${hasCharge(monster) ? 'checked' : ''}> On the monster board</label>
-          <span class="note">${CHARGE_MONSTERS.join(' and ')} (p. 95). You can also add it later from the menu.</span></div>
+          <span class="note">${monstersWith('charge').join(' and ')} (p. 95). You can also add it later from the menu.</span></div>
         <button class="btn primary" type="submit">Next: enter Stance I</button>
       </form>
     </main>
     ${DISCLAIMER}`;
 }
 
-const hasHardening = (monster: string) => HARDENING_MONSTERS.includes(trophyFor(monster) ?? '');
-const hasCharge = (monster: string) => CHARGE_MONSTERS.includes(trophyFor(monster) ?? '');
+const hasHardening = (monster: string) => !!profileFor(monster).hardening;
+const hasCharge = (monster: string) => !!profileFor(monster).charge;
 
 /** A 0–max counter on the monster board (Acceleration, Hardening, Charge). */
 function trackView(f: Fight, name: string, act: string, level: number, max: number): string {
