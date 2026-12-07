@@ -3,6 +3,7 @@
 // Rulebook references: damage and wounds p. 23, struggle p. 18, glossary pp. 104-116.
 
 import { STATE_DEFS, type StateId } from './states';
+import { stanceRulesFor, type StanceRules } from './monsters';
 
 export const MAX_ROUNDS = 10;
 export const DEFAULT_HEALTH = 10;
@@ -68,6 +69,14 @@ export interface Fight {
   outcome: Outcome | null;
   /** The last hits as entered, newest first, so the table can check what went in. */
   hits: Hit[];
+  /** Counters on a card that ends the stance at its target (Korowon), or null. */
+  counter: Counter | null;
+}
+
+export interface Counter {
+  label: string;
+  count: number;
+  target: number;
 }
 
 /** The base game's hunter classes, one per hunter (p. 8). */
@@ -100,6 +109,9 @@ export type FightEvent =
   | { kind: 'hardening'; level: number; hardened: boolean; was: boolean }
   | { kind: 'acceleration'; level: number }
   | { kind: 'charge'; level: number }
+  | { kind: 'counter'; label: string; count: number; target: number }
+  /** The monster healed `amount` damage at the end of the round, leaving `left`. */
+  | { kind: 'healed'; monster: string; amount: number; left: number }
   | { kind: 'stance-revealed'; label: string }
   | { kind: 'defeated' }
   | { kind: 'struggle'; amount: number; total: number }
@@ -152,6 +164,7 @@ export function createFight(opts: NewFight): Fight {
     charge: opts.charge ? 0 : null,
     outcome: null,
     hits: [],
+    counter: null,
   };
 }
 
@@ -185,10 +198,20 @@ export function currentStance(fight: Fight): Stance | undefined {
   return fight.stances[fight.stances.length - 1];
 }
 
-/** Damage needed for one wound in the current stance. */
+/** The monster profile's rules for the current stance (none for most monsters). */
+export function stanceRules(fight: Fight): StanceRules {
+  return stanceRulesFor(fight.monster, currentStance(fight)?.label);
+}
+
+/** Damage doesn't become wounds in the current stance (its damage per wound is "−"). */
+export function noWounds(fight: Fight): boolean {
+  return !!stanceRules(fight).noWounds;
+}
+
+/** Damage needed for one wound in the current stance. Infinity when damage can't wound. */
 export function toughness(fight: Fight): number {
   const stance = currentStance(fight);
-  return stance ? stance.toughness * fight.players : Infinity;
+  return stance && !noWounds(fight) ? stance.toughness * fight.players : Infinity;
 }
 
 /** The monster's attack damage: the stance's damage value plus bonus damage tokens. */
@@ -267,6 +290,7 @@ export function revealStance(fight: Fight, stance: Stance): Result {
   f.stances.push(clone(stance));
   f.stancePending = false;
   events.push({ kind: 'stance-revealed', label: stance.label });
+  startCounter(f);
   resolveWounds(f, events);
   return { fight: f, events };
 }
@@ -278,6 +302,7 @@ export function editStance(fight: Fight, stance: Stance): Result {
   if (!f.stances.length) return { fight: f, events };
   f.stances[f.stances.length - 1] = clone(stance);
   events.push({ kind: 'correction', text: `Edited stance ${stance.label}` });
+  startCounter(f);
   resolveWounds(f, events);
   return { fight: f, events };
 }
@@ -343,6 +368,14 @@ export function endRound(fight: Fight): Result {
   const f = clone(fight);
   const events: FightEvent[] = [];
   if (f.outcome) return { fight: f, events };
+  // "At the end of the round" effects come before "until the end of the round" ones end (FAQ).
+  if (stanceRules(f).healHalf && !f.stancePending) {
+    const amount = Math.floor(f.damage / 2);
+    if (amount > 0) {
+      f.damage -= amount;
+      events.push({ kind: 'healed', monster: f.monster, amount, left: f.damage });
+    }
+  }
   expireStates(f, 'end-of-round', events);
   if (f.round >= MAX_ROUNDS) {
     f.outcome = 'timeout';
@@ -390,6 +423,18 @@ export function changeAcceleration(fight: Fight, delta: number): Result {
   return { fight: f, events: [{ kind: 'acceleration', level: f.acceleration }] };
 }
 
+/** Add or take off counters. At the target the stance completes and the counter goes with its card. */
+export function changeCounter(fight: Fight, delta: number): Result {
+  const f = clone(fight);
+  const events: FightEvent[] = [];
+  const c = f.counter;
+  if (!c || f.outcome || f.stancePending) return { fight: f, events };
+  c.count = clamp(c.count + delta, 0, c.target);
+  events.push({ kind: 'counter', label: c.label, count: c.count, target: c.target });
+  if (c.count >= c.target) completeStance(f, events);
+  return { fight: f, events };
+}
+
 /** Manual fixes that skip the rules (wrong tap, missed token). A wrong hit is undone instead. */
 export function correct(fight: Fight, field: 'health', delta: number): Result {
   const f = clone(fight);
@@ -435,10 +480,18 @@ function completeStance(f: Fight, events: FightEvent[]): void {
   const stance = currentStance(f);
   if (!stance) return;
   f.stancePending = true;
+  f.counter = null; // the counter's card leaves with its stance
   const by: Discarder | null = stance.resistant ? 'Resistant' : isHardened(f) ? 'Hardened' : null;
   const discarded = by ? f.damage : 0;
   f.damage -= discarded;
   events.push({ kind: 'stance-complete', label: stance.label, carried: f.damage, discarded, by: discarded ? by : null });
+}
+
+/** Put out the current stance's counter card, if it has one and it isn't out yet. */
+function startCounter(f: Fight): void {
+  const rule = stanceRules(f).counter;
+  if (!rule) f.counter = null;
+  else if (!f.counter) f.counter = { label: rule.label, count: 0, target: rule.perPlayer(f.tier) * f.players };
 }
 
 function gainStruggleInto(f: Fight, amount: number, events: FightEvent[]): void {
@@ -490,6 +543,8 @@ export function describe(e: FightEvent): string {
     case 'hardening': return `Hardening → ${e.level}${e.hardened && !e.was ? ' (Hardened)' : e.was && !e.hardened ? ' (no longer Hardened)' : ''}`;
     case 'acceleration': return `Acceleration → ${e.level}`;
     case 'charge': return `Charge → ${e.level}`;
+    case 'counter': return `${e.label} → ${e.count} / ${e.target}`;
+    case 'healed': return `${e.monster} heals ${e.amount} damage → ${e.left}`;
     case 'bonus': return `Bonus damage → +${e.total}`;
     case 'state-removed': return `${STATE_DEFS[e.id].name} ${e.reason}`;
     case 'round': return `Round ${e.round}`;

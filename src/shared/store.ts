@@ -68,6 +68,11 @@ export const UPGRADES: Record<RecordName, Upgrade[]> = {
         f && { ...f, hits: f.hits.map((h) => ({ ...h, shield: 0 })) };
       return { ...d, fight: up(d.fight), undo: (d.undo ?? []).map(up) };
     },
+    // v9 → v10: fights gained a stance's counter card (Korowon), starting with none.
+    (d: { fight: object | null; undo?: object[] }) => {
+      const up = <F extends object | null>(f: F): F => f && { ...f, counter: null };
+      return { ...d, fight: up(d.fight), undo: (d.undo ?? []).map(up) };
+    },
   ],
   hunters: [
     // v1 → v2: each hunter gained an id and an optional campaign (null = none).

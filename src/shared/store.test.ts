@@ -85,15 +85,15 @@ describe('upgrades', () => {
     const f = (states: string[]) => ({ states, round: 1 });
     const out = upgrade('fight', { version: 3, data: { fight: f(['acceleration', 'stunned', 'acceleration']), undo: [f(Array(5).fill('acceleration'))] } });
     expect(out).toEqual({
-      fight: { states: ['stunned'], round: 1, acceleration: 2, charge: null, hits: [] },
-      undo: [{ states: [], round: 1, acceleration: 4, charge: null, hits: [] }],
+      fight: { states: ['stunned'], round: 1, acceleration: 2, charge: null, hits: [], counter: null },
+      undo: [{ states: [], round: 1, acceleration: 4, charge: null, hits: [], counter: null }],
       campaignId: 'c1',
     });
   });
 
   it('fight v4 → v5 gives fights no Charge track', () => {
     const out = upgrade('fight', { version: 4, data: { fight: { round: 2 }, undo: [{ round: 1 }] } });
-    expect(out).toEqual({ fight: { round: 2, charge: null, hits: [] }, undo: [{ round: 1, charge: null, hits: [] }], campaignId: 'c1' });
+    expect(out).toEqual({ fight: { round: 2, charge: null, hits: [], counter: null }, undo: [{ round: 1, charge: null, hits: [], counter: null }], campaignId: 'c1' });
   });
 
   it('campaign v2 → v3 turns done quests into completed and the rest into locked', () => {
@@ -119,7 +119,7 @@ describe('upgrades', () => {
 
   it('fight v6 → v7 gives fights no hits yet', () => {
     const out = upgrade('fight', { version: 6, data: { fight: { round: 2 }, undo: [{ round: 1 }], campaignId: null } });
-    expect(out).toEqual({ fight: { round: 2, hits: [] }, undo: [{ round: 1, hits: [] }], campaignId: null });
+    expect(out).toEqual({ fight: { round: 2, hits: [], counter: null }, undo: [{ round: 1, hits: [], counter: null }], campaignId: null });
     expect(upgrade('fight', { version: 6, data: { fight: null, undo: [], campaignId: null } })).toMatchObject({ fight: null });
   });
 
@@ -134,7 +134,13 @@ describe('upgrades', () => {
 
   it('fight v8 → v9 gives each hit no shield', () => {
     const out = upgrade('fight', { version: 8, data: { fight: { hits: [{ amount: 5, by: null }] }, undo: [{ hits: [] }], campaignId: null } });
-    expect(out).toEqual({ fight: { hits: [{ amount: 5, by: null, shield: 0 }] }, undo: [{ hits: [] }], campaignId: null });
+    expect(out).toEqual({ fight: { hits: [{ amount: 5, by: null, shield: 0 }], counter: null }, undo: [{ hits: [], counter: null }], campaignId: null });
+  });
+
+  it('fight v9 → v10 gives fights no counter card', () => {
+    const out = upgrade('fight', { version: 9, data: { fight: { round: 2 }, undo: [{ round: 1 }], campaignId: null } });
+    expect(out).toEqual({ fight: { round: 2, counter: null }, undo: [{ round: 1, counter: null }], campaignId: null });
+    expect(upgrade('fight', { version: 9, data: { fight: null, undo: [], campaignId: null } })).toMatchObject({ fight: null });
   });
 
     it('refuses versions it does not know', () => {

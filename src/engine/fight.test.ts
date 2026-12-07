@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   addState, attackDamage, blankStance, canAddState, changeAcceleration, changeBonus, changeCharge, changeHardening, isHardened, createFight, dealDamage, describe as text, endRound, gainStruggle,
-  HITS_KEPT, inflictWound, loseStruggle, monsterUpkeep, removeState, revealStance, stateCount, toughness,
+  changeCounter, HITS_KEPT, inflictWound, loseStruggle, monsterUpkeep, removeState, revealStance, stateCount, toughness,
   type Fight, type Stance,
 } from './fight';
 
@@ -347,5 +347,86 @@ describe('recent hits', () => {
 
   it('a wound from a card is not a hit', () => {
     expect(inflictWound(fightWith(2, 12, stance(5, null))).fight.hits).toEqual([]);
+  });
+});
+
+describe('Korowon stance II (monster profile)', () => {
+  const label = (s: Stance, l: string): Stance => ({ ...s, label: l });
+
+  /** Korowon in stance II with `damage` on the card: stance I (toughness 2) done at health 7. */
+  function korowonII(players: number, tier: number | null, damage = 0): Fight {
+    let f = createFight({ monster: 'Korowon', players, startingHealth: 10, tier });
+    f = revealStance(f, label(stance(2, 7), 'I')).fight;
+    f = { ...f, health: 7, stancePending: true };
+    f = revealStance(f, label(stance(3, null), 'II')).fight;
+    return damage ? dealDamage(f, damage).fight : f;
+  }
+
+  it("takes damage without wounds, and shows no toughness", () => {
+    const r = dealDamage(korowonII(2, 1), 40);
+    expect(r.fight.damage).toBe(40);
+    expect(r.fight.health).toBe(7);
+    expect(r.events.some((e) => e.kind === 'wound')).toBe(false);
+    expect(toughness(r.fight)).toBe(Infinity);
+  });
+
+  it('still loses health to a wound from a card', () => {
+    const r = inflictWound(korowonII(2, 1, 9));
+    expect(r.fight.health).toBe(6);
+    expect(r.fight.damage).toBe(9);
+  });
+
+  it('heals half its damage, rounded down, at the end of the round', () => {
+    const r = endRound(korowonII(2, 1, 23));
+    expect(r.fight.damage).toBe(12);
+    expect(r.events).toContainEqual({ kind: 'healed', monster: 'Korowon', amount: 11, left: 12 });
+    expect(text(r.events[0])).toBe('Korowon heals 11 damage → 12');
+  });
+
+  it('heals nothing, and says nothing, with under 2 damage', () => {
+    const r = endRound(korowonII(2, 1, 1));
+    expect(r.fight.damage).toBe(1);
+    expect(r.events.some((e) => e.kind === 'healed')).toBe(false);
+  });
+
+  it('puts out the rear-sector counter: 2 × players, 3 × on tier 3', () => {
+    expect(korowonII(3, 1).counter).toEqual({ label: 'Rear sector', count: 0, target: 6 });
+    expect(korowonII(3, 2).counter?.target).toBe(6);
+    expect(korowonII(3, 3).counter?.target).toBe(9);
+    expect(korowonII(2, null).counter?.target).toBe(4);
+  });
+
+  it('completes stance II at the target, then stance III turns the damage into wounds', () => {
+    let f = korowonII(2, 1, 20);
+    for (let i = 0; i < 3; i++) f = changeCounter(f, 1).fight;
+    expect(f.counter?.count).toBe(3);
+    expect(f.stancePending).toBe(false);
+    const r = changeCounter(f, 1);
+    expect(r.fight.stancePending).toBe(true);
+    expect(r.fight.counter).toBeNull();
+    expect(r.fight.damage).toBe(20);
+    expect(r.events).toContainEqual({ kind: 'stance-complete', label: 'II', carried: 20, discarded: 0, by: null });
+    // Stance III, toughness 3 × 2 players: 20 damage is 3 wounds, 2 left over.
+    const iii = revealStance(r.fight, label(stance(3, null), 'III'));
+    expect(iii.fight.health).toBe(4);
+    expect(iii.fight.damage).toBe(2);
+    expect(iii.fight.counter).toBeNull();
+  });
+
+  it('takes counters off without going below 0', () => {
+    let f = changeCounter(korowonII(2, 1), 1).fight;
+    f = changeCounter(changeCounter(f, -1).fight, -1).fight;
+    expect(f.counter?.count).toBe(0);
+  });
+
+  it('leaves other monsters and stances alone', () => {
+    let f = createFight({ monster: 'Vyraxen', players: 2, startingHealth: 10 });
+    f = revealStance(f, label(stance(2, null), 'II')).fight;
+    expect(f.counter).toBeNull();
+    expect(dealDamage(f, 4).fight.health).toBe(9);
+    expect(endRound(dealDamage(f, 3).fight).fight.damage).toBe(3);
+    const k1 = revealStance(createFight({ monster: 'korowon', players: 2, tier: 1 }), label(stance(2, 7), 'I')).fight;
+    expect(k1.counter).toBeNull();
+    expect(dealDamage(k1, 4).fight.health).toBe(9);
   });
 });

@@ -11,7 +11,7 @@ import { backUpEverything, backUpPart, currentStatus, messageHtml, statusHtml, t
 import { sectorsSvg } from '../shared/sectors';
 import { classIcon } from '../shared/class-icons';
 import { MONSTERS, trophyFor } from '../shared/game';
-import { monstersWith, profileFor } from '../engine/monsters';
+import { monstersWith, profileFor, stanceRulesFor } from '../engine/monsters';
 
 type Fight = E.Fight;
 
@@ -158,6 +158,9 @@ function queueAnnouncements(events: E.FightEvent[]): void {
     if (e.kind === 'round' && fight && profileFor(fight.monster).dust) {
       announcements.push({ what: 'REMOVE DUST', sub: 'End of the round: take all Dust tokens off the board (p. 95).', alert: false, hold: true });
     }
+    if (e.kind === 'healed') {
+      announcements.push({ what: `${e.monster.toUpperCase()} HEALS`, sub: `−${e.amount} damage: half of what it had. ${e.left} left.`, alert: true, hold: true });
+    }
     if (e.kind === 'unleash') announcements.push({ what: 'UNLEASH!', sub: `All hunters suffer ${e.damageValue}`, alert: true });
     if (e.kind === 'defeated') announcements.push({ what: 'MONSTER DEFEATED', sub: '', alert: false });
     if (e.kind === 'timeout') announcements.push({ what: "TIME'S UP", sub: 'Round 10 has ended', alert: true });
@@ -255,7 +258,7 @@ function setupView(): string {
         <label class="field"><span class="label">Starting health</span>
           <input name="health" type="number" inputmode="numeric" min="1" value="${E.DEFAULT_HEALTH}"></label>
         <label class="field"><span class="label">Difficulty tier</span>
-          <select name="tier">
+          <select name="tier" ${profileFor(monster).needsTier ? 'required' : ''}>
             <option value="">Not set</option>
             ${[1, 2, 3].map((t) => `<option value="${t}" ${String(t) === tier ? 'selected' : ''}>Tier ${t}</option>`).join('')}
           </select></label>
@@ -275,7 +278,7 @@ function setupView(): string {
 const hasHardening = (monster: string) => !!profileFor(monster).hardening;
 const hasCharge = (monster: string) => !!profileFor(monster).charge;
 
-/** A 0–max counter on the monster board (Acceleration, Hardening, Charge). */
+/** A 0–max counter on the monster board (Acceleration, Hardening, Charge, a card's counters). */
 function trackView(f: Fight, name: string, act: string, level: number, max: number): string {
   const pips = Array.from({ length: max }, (_, i) => `<span class="pip ${i < level ? 'on' : ''}"></span>`).join('');
   return `
@@ -338,7 +341,7 @@ function boardView(f: Fight): string {
 
       <section class="b-health box" data-act="hit" role="button" aria-label="Enter a hit">
         <div class="label">Health</div>
-        <div class="row"><span class="big">${f.health}</span><button class="btn quiet small" data-act="edit-stance" aria-label="Edit next stance health">${nextStance !== null ? `Next stance at ${nextStance}` : 'Until defeated'} ✎</button></div>
+        <div class="row"><span class="big">${f.health}</span><button class="btn quiet small" data-act="edit-stance" aria-label="Edit next stance health">${nextStance !== null ? `Next stance at ${nextStance}` : f.counter ? `Next stance at ${f.counter.target} ${esc(f.counter.label.toLowerCase())}` : 'Until defeated'} ✎</button></div>
         <div class="row"><div class="pips">${healthPips}</div>
           ${f.outcome ? '' : `<span class="spacer"></span>
           <span class="row wound-btns">
@@ -346,9 +349,10 @@ function boardView(f: Fight): string {
             <button class="btn small" data-act="wound-effect" aria-label="Wound from a card: health −1, damage stays">+ Wound</button>
           </span>`}</div>
         <div class="label spaced">Damage</div>
-        <div class="row"><span class="mid">${f.damage} / ${Number.isFinite(t) ? t : '—'}</span>
+        ${E.noWounds(f) ? `<div class="row"><span class="mid">${f.damage}</span>
+          <span class="note">Damage doesn't wound in this stance</span>${keywords}</div>` : `<div class="row"><span class="mid">${f.damage} / ${Number.isFinite(t) ? t : '—'}</span>
           <span class="note">${stance ? `toughness ${t} (${stance.toughness} × ${f.players})` : ''}</span>${keywords}</div>
-        <div class="bar"><span style="width:${dmgPct}%"></span></div>
+        <div class="bar"><span style="width:${dmgPct}%"></span></div>`}
         <div class="hits" aria-label="Last hits, newest first">${f.hits.map((h, i) =>
           `<span class="hit-chip${i ? '' : ' newest'}"${h.by ? ` title="${E.HUNTER_CLASSES[h.by]}"` : ''}>${h.by ? classIcon(h.by) : ''}${h.amount}${h.shield ? `<span class="hit-shield">−${h.shield}</span>` : ''}</span>`).join('')}</div>
         ${f.stancePending && f.damage ? `<p class="note alert-text">${f.damage} damage carried over</p>` : ''}
@@ -384,6 +388,7 @@ function boardView(f: Fight): string {
         ${trackView(f, 'Acceleration', 'acceleration', f.acceleration, E.ACCELERATION_MAX)}
         ${f.hardening === null ? '' : trackView(f, 'Hardening', 'hardening', f.hardening, E.HARDENING_MAX)}
         ${f.charge === null ? '' : trackView(f, 'Charge', 'charge', f.charge, E.CHARGE_MAX)}
+        ${f.counter ? trackView(f, esc(f.counter.label), 'counter', f.counter.count, f.counter.target) : ''}
       </section>
 
       <nav class="b-actions">
@@ -557,9 +562,10 @@ function stanceView(f: Fight, mode: 'reveal' | 'edit', d: E.Stance): string {
         <label class="field"><span class="label">Stance</span>
           <select name="label">${[...new Set([...E.STANCE_LABELS, d.label])].map((l) =>
             `<option ${l === d.label ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
-        <label class="field"><span class="label">Toughness (per player)</span>
+        ${stanceRulesFor(f.monster, d.label).noWounds ? `<div class="field"><span class="label">Toughness (per player)</span>
+          <span class="mid">−</span><span class="note">Damage doesn't wound in this stance.</span></div>` : `<label class="field"><span class="label">Toughness (per player)</span>
           <input name="toughness" type="number" inputmode="numeric" min="1" value="${d.toughness}">
-          <span class="note">× ${f.players} players = ${d.toughness * f.players}</span></label>
+          <span class="note">× ${f.players} players = ${d.toughness * f.players}</span></label>`}
         <label class="field"><span class="label">Next stance at health</span>
           <input name="progression" type="number" inputmode="numeric" min="0" value="${d.progression ?? ''}" placeholder="Blank = until defeated">
           <span class="note ${badProgression ? 'alert-text' : ''}">Health now ${f.health}. ${badProgression ? 'Should be lower than current health.' : ''}</span></label>
@@ -693,6 +699,8 @@ root.addEventListener('click', async (ev) => {
     case 'charge-up': apply(E.changeCharge(f, 1)); break;
     case 'charge-down': apply(E.changeCharge(f, -1)); break;
     case 'add-charge': panel = null; apply(E.changeCharge(f, 0)); break;
+    case 'counter-up': apply(E.changeCounter(f, 1)); break;
+    case 'counter-down': apply(E.changeCounter(f, -1)); break;
     case 'hardened-info': panel = { kind: 'hardened' }; render(); break;
     case 'bonus-down': apply(E.changeBonus(f, -1)); break;
     case 'struggle-down': apply(E.loseStruggle(f, 1)); break;
@@ -763,11 +771,16 @@ root.addEventListener('input', (ev) => {
   };
   if (hasHardening(input.value)) tick('hardening');
   if (hasCharge(input.value)) tick('charge');
+  // A monster whose rules depend on the tier can't start without one.
+  const tier = input.form?.querySelector<HTMLSelectElement>('select[name="tier"]');
+  if (tier) tier.required = !!profileFor(input.value).needsTier;
 });
 
 // Picking a campaign suggests its number of hunters as the player count.
 root.addEventListener('change', (ev) => {
   const select = ev.target as HTMLSelectElement;
+  // The stance number can change which fields its card has (a monster profile).
+  if (select.name === 'label' && panel?.kind === 'stance') { syncDraft(); render(); return; }
   if (select.name !== 'campaign') return;
   const radio = select.form?.querySelector<HTMLInputElement>(`input[name="players"][value="${playersFor(select.value)}"]`);
   if (radio) radio.checked = true;

@@ -6,6 +6,16 @@
 
 import { trophyFor } from '../shared/game';
 
+/** Rules for one stance of a monster, from its stance card and the cards that come with it. */
+export interface StanceRules {
+  /** Damage per wound is "−": damage stays on the card and doesn't become wounds. */
+  noWounds?: boolean;
+  /** At the end of the round the monster heals half its damage (rounded down). */
+  healHalf?: boolean;
+  /** A card collecting counters; at the target the stance completes and the card goes. */
+  counter?: { label: string; perPlayer: (tier: number | null) => number };
+}
+
 export interface MonsterProfile {
   /** Starts with a Hardening track (p. 95). */
   hardening?: boolean;
@@ -13,12 +23,29 @@ export interface MonsterProfile {
   charge?: boolean;
   /** Cards put Dust tokens on the board; they come off at the end of each round (p. 95). */
   dust?: boolean;
+  /** The fight needs the difficulty tier (a rule depends on it). */
+  needsTier?: boolean;
+  /** Rules by stance label ("I", "II", "III"). */
+  stances?: Record<string, StanceRules>;
 }
 
 export const PROFILES: Record<string, MonsterProfile> = {
   Toramat: { hardening: true, dust: true },
   Dygorax: { hardening: true, dust: true },
   Jekoros: { charge: true },
+  // Stance II: damage can't become wounds, a peril heals half of it each round,
+  // and a card counts hunters in the rear sector (2 × players, 3 × on tier 3)
+  // to end the stance. Stance III then turns the damage into wounds.
+  Korowon: {
+    needsTier: true,
+    stances: {
+      II: {
+        noWounds: true,
+        healHalf: true,
+        counter: { label: 'Rear sector', perPlayer: (tier) => (tier === 3 ? 3 : 2) },
+      },
+    },
+  },
 };
 
 const NONE: MonsterProfile = {};
@@ -31,4 +58,9 @@ export function profileFor(monster: string): MonsterProfile {
 /** The monsters whose profile has this flag, in profile order (for setup notes). */
 export function monstersWith(flag: 'hardening' | 'charge' | 'dust'): string[] {
   return Object.keys(PROFILES).filter((m) => PROFILES[m][flag]);
+}
+
+/** Rules for a monster's stance, or none. */
+export function stanceRulesFor(monster: string, label: string | undefined): StanceRules {
+  return (label !== undefined && profileFor(monster).stances?.[label]) || {};
 }
