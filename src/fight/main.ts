@@ -350,7 +350,7 @@ function boardView(f: Fight): string {
           </span>`}</div>
         <div class="label spaced">Damage</div>
         ${E.noWounds(f) ? `<div class="row"><span class="mid">${f.damage}</span>
-          <span class="note">Damage doesn't wound in this stance</span>${keywords}</div>` : `<div class="row"><span class="mid">${f.damage} / ${Number.isFinite(t) ? t : '—'}</span>
+          <span class="note">${esc(f.monster)} cannot be wounded in stance ${esc(stance?.label ?? '')}</span>${keywords}</div>` : `<div class="row"><span class="mid">${f.damage} / ${Number.isFinite(t) ? t : '—'}</span>
           <span class="note">${stance ? `toughness ${t} (${stance.toughness} × ${f.players})` : ''}</span>${keywords}</div>
         <div class="bar"><span style="width:${dmgPct}%"></span></div>`}
         <div class="hits" aria-label="Last hits, newest first">${f.hits.map((h, i) =>
@@ -564,7 +564,7 @@ function stanceView(f: Fight, mode: 'reveal' | 'edit', d: E.Stance): string {
           <select name="label">${[...new Set([...E.STANCE_LABELS, d.label])].map((l) =>
             `<option ${l === d.label ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         ${stanceRulesFor(f.monster, d.label).noWounds ? `<div class="field"><span class="label">Toughness (per player)</span>
-          <span class="mid">−</span><span class="note">Damage doesn't wound in this stance.</span></div>` : `<label class="field"><span class="label">Toughness (per player)</span>
+          <span class="mid">−</span><span class="note">${esc(f.monster)} cannot be wounded in stance ${esc(d.label)}.</span></div>` : `<label class="field"><span class="label">Toughness (per player)</span>
           <input name="toughness" type="number" inputmode="numeric" min="1" value="${d.toughness}">
           <span class="note">× ${f.players} players = ${d.toughness * f.players}</span></label>`}
         <label class="field"><span class="label">Next stance at health</span>
