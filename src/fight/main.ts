@@ -499,6 +499,7 @@ function hitView(f: Fight): string {
       </div>
     </form>
     ${vuln ? `<label class="row"><input type="checkbox" name="vuln" id="use-vuln"> Use Vulnerable (×2 this hit)</label>` : ''}
+    ${f.counter ? `<label class="row"><input type="checkbox" id="use-counter"> In the ${esc(f.counter.label.toLowerCase())} (+1 counter)</label>` : ''}
     ${shield ? `<p class="note">Enter the hit before the Shield: <strong>Shield ${shield}</strong> takes ${shield} off each hit${vuln ? ', after Vulnerable doubles it' : ''}.</p>` : ''}`);
 }
 
@@ -746,8 +747,12 @@ root.addEventListener('submit', (ev) => {
       const amount = Math.round(Number(data.get('amount')));
       if (!fight || !(amount > 0)) return;
       const useVuln = root.querySelector<HTMLInputElement>('#use-vuln')?.checked ?? false;
+      const addCounter = root.querySelector<HTMLInputElement>('#use-counter')?.checked ?? false;
       panel = null;
-      apply(E.dealDamage(fight, amount, useVuln, hitBy));
+      // A hit from the counter's sector also adds a counter: one action, so one Undo.
+      const hit = E.dealDamage(fight, amount, useVuln, hitBy);
+      const counted = addCounter ? E.changeCounter(hit.fight, 1) : null;
+      apply(counted ? { fight: counted.fight, events: [...hit.events, ...counted.events] } : hit);
       break;
     }
     case 'stance': {
