@@ -17,6 +17,9 @@ export const MONSTERS = [
   'Reikal', 'Mamuraak', 'Nagarjas', 'Zekalith', 'Xitheros',
 ] as const;
 
+/** The last chapter's monster. Not on the campaign sheet, so not a trophy. */
+export const FINAL_MONSTER = 'The Awakened';
+
 export const RESOURCES = {
   materials: { title: 'Materials', names: MATERIALS },
   plants: { title: 'Plants', names: PLANTS },

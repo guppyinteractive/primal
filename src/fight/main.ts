@@ -10,7 +10,7 @@ import { registerWorker } from '../shared/install';
 import { backUpEverything, backUpPart, currentStatus, messageHtml, statusHtml, type Message } from '../shared/backup';
 import { sectorsSvg } from '../shared/sectors';
 import { classIcon } from '../shared/class-icons';
-import { MONSTERS, trophyFor } from '../shared/game';
+import { FINAL_MONSTER, MONSTERS, trophyFor } from '../shared/game';
 import { monstersWith, profileFor, profileName, stanceRulesFor } from '../engine/monsters';
 
 type Fight = E.Fight;
@@ -251,7 +251,7 @@ function setupView(): string {
         <h1 class="mid">New fight</h1>
         <label class="field"><span class="label">Monster</span>
           <input name="monster" value="${esc(monster)}" placeholder="Monster name" autocomplete="off" list="monsters"></label>
-        <datalist id="monsters">${[...MONSTERS, 'The Awakened'].map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
+        <datalist id="monsters">${[...MONSTERS, FINAL_MONSTER].map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
         <fieldset class="field plain"><legend class="label">Players</legend>
           <div class="row">${[1, 2, 3, 4].map((n) => `
             <label class="toggle radio"><input type="radio" name="players" value="${n}" ${n === players ? 'checked' : ''}> ${n}</label>`).join('')}

@@ -6,7 +6,7 @@ import { protectIfInstalled } from '../shared/persist';
 import { oneTab } from '../shared/tabs';
 import { registerWorker } from '../shared/install';
 import { backUpEverything, backUpPart, backupRowHtml, currentStatus, messageHtml, type Message } from '../shared/backup';
-import { ELEMENTS, MONSTERS } from '../shared/game';
+import { ELEMENTS, FINAL_MONSTER, MONSTERS } from '../shared/game';
 import { skullIcon } from '../shared/skull';
 import { DEFEAT_SPACES, freshTrial, lost, over, score, won, type Trial } from '../shared/trial';
 
@@ -158,6 +158,8 @@ function nudgeView(): string {
 function render(): void {
   const chapter = currentChapter();
   const tier = tierFor(chapter);
+  // The last chapter is the fight against the Awakened (also once every chapter is ticked).
+  const final = chapter === CHAPTERS;
 
   const chapters = c.chapters.map((done, i) => {
     const n = i + 1;
@@ -203,7 +205,7 @@ function render(): void {
           ? '<p class="note hunters">To list hunters at the top, choose this campaign on their page in the Hunter tracker.</p>' : ''}
         <div class="field trial-on"><label class="toggle radio"><input type="checkbox" data-act="trial-on" ${c.trial.on ? 'checked' : ''}> Playing the Hunter's Trial</label></div>
         <div><div class="label">Now playing</div><div class="mid">Chapter ${chapter} · Tier ${tier}</div></div>
-        <a class="btn primary" href="${BASE}fight/?tier=${tier}&campaign=${encodeURIComponent(c.id)}">Start a fight</a>
+        <a class="btn primary" href="${BASE}fight/?${final ? `monster=${encodeURIComponent(FINAL_MONSTER)}&` : ''}tier=${tier}&campaign=${encodeURIComponent(c.id)}">${final ? `Fight ${FINAL_MONSTER}` : 'Start a fight'}</a>
       </section>
       ${nudgeView()}
 
