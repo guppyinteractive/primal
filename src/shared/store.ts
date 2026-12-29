@@ -73,6 +73,11 @@ export const UPGRADES: Record<RecordName, Upgrade[]> = {
       const up = <F extends object | null>(f: F): F => f && { ...f, counter: null };
       return { ...d, fight: up(d.fight), undo: (d.undo ?? []).map(up) };
     },
+    // v10 → v11: fights gained the Storm track (null = the monster has none).
+    (d: { fight: object | null; undo?: object[] }) => {
+      const up = <F extends object | null>(f: F): F => f && { ...f, storm: null };
+      return { ...d, fight: up(d.fight), undo: (d.undo ?? []).map(up) };
+    },
   ],
   hunters: [
     // v1 → v2: each hunter gained an id and an optional campaign (null = none).

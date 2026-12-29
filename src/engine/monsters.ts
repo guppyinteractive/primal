@@ -2,9 +2,7 @@
 // on their own, so the table doesn't have to remember them or tick options.
 // Add a rule here only with the engine code and tests that apply it.
 // Rulebook p. 95 covers the tracks and tokens. Profiles are looked up by the
-// fight's monster name (a trophy monster, matched ignoring case).
-
-import { trophyFor } from '../shared/game';
+// fight's monster name, ignoring case and a leading "the".
 
 /** Rules for one stance of a monster, from its stance card and the cards that come with it. */
 export interface StanceRules {
@@ -21,6 +19,10 @@ export interface MonsterProfile {
   hardening?: boolean;
   /** Starts with a Charge track (p. 95). */
   charge?: boolean;
+  /** Has a Storm track, which sets its attack damage (p. 100). */
+  storm?: boolean;
+  /** How many stance cards it has, when not 3. */
+  stanceCount?: number;
   /** Cards put Dust tokens on the board; they come off at the end of each round (p. 95). */
   dust?: boolean;
   /** The fight needs the difficulty tier (a rule depends on it). */
@@ -33,6 +35,7 @@ export const PROFILES: Record<string, MonsterProfile> = {
   Toramat: { hardening: true, dust: true },
   Dygorax: { hardening: true, dust: true },
   Jekoros: { charge: true },
+  'The Awakened': { storm: true, stanceCount: 5 },
   // Stance II: damage can't become wounds, a peril heals half of it each round,
   // and a card counts hunters in the rear sector (2 × players, 3 × on tier 3)
   // to end the stance. Stance III then turns the damage into wounds.
@@ -50,9 +53,16 @@ export const PROFILES: Record<string, MonsterProfile> = {
 
 const NONE: MonsterProfile = {};
 
+const key = (name: string) => name.trim().toLowerCase().replace(/^the\s+/, '');
+
+/** The name of the profiled monster this refers to, or null. */
+export function profileName(monster: string): string | null {
+  return Object.keys(PROFILES).find((m) => key(m) === key(monster)) ?? null;
+}
+
 /** The profile for a monster name, or an empty one. */
 export function profileFor(monster: string): MonsterProfile {
-  return PROFILES[trophyFor(monster) ?? ''] ?? NONE;
+  return PROFILES[profileName(monster) ?? ''] ?? NONE;
 }
 
 /** The monsters whose profile has this flag, in profile order (for setup notes). */

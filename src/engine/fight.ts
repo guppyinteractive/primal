@@ -3,7 +3,7 @@
 // Rulebook references: damage and wounds p. 23, struggle p. 18, glossary pp. 104-116.
 
 import { STATE_DEFS, type StateId } from './states';
-import { stanceRulesFor, type StanceRules } from './monsters';
+import { profileFor, stanceRulesFor, type StanceRules } from './monsters';
 
 export const MAX_ROUNDS = 10;
 export const DEFAULT_HEALTH = 10;
@@ -13,6 +13,10 @@ export const HARDENING_MAX = 3;
 
 /** Jekoros' Charge track runs 0–3 (p. 95); its cards read the level. */
 export const CHARGE_MAX = 3;
+/** The Awakened's Storm track runs 1–10 (p. 100). */
+export const STORM_MAX = 10;
+/** Attack damage from each storm level up, highest first (p. 100). */
+const STORM_DAMAGE = [[9, 8], [6, 6], [3, 5], [1, 4]] as const;
 /** Acceleration tokens (p. 106): the game has 4. Each adds 1 Struggle at monster upkeep. */
 export const ACCELERATION_MAX = 4;
 /** States that can't be added while the monster is Hardened (p. 109). */
@@ -66,6 +70,8 @@ export interface Fight {
   hardening: number | null;
   /** Charge track level, 0–3 (p. 95), or null when the monster has no track. */
   charge: number | null;
+  /** Storm level, 1–10 (p. 100), or null when the monster has no track. It sets the attack damage. */
+  storm: number | null;
   outcome: Outcome | null;
   /** The last hits as entered, newest first, so the table can check what went in. */
   hits: Hit[];
@@ -109,6 +115,7 @@ export type FightEvent =
   | { kind: 'hardening'; level: number; hardened: boolean; was: boolean }
   | { kind: 'acceleration'; level: number }
   | { kind: 'charge'; level: number }
+  | { kind: 'storm'; level: number; damage: number }
   | { kind: 'counter'; label: string; count: number; target: number }
   /** The monster healed `amount` damage at the end of the round, leaving `left`. */
   | { kind: 'healed'; monster: string; amount: number; left: number }
@@ -162,21 +169,25 @@ export function createFight(opts: NewFight): Fight {
     acceleration: 0,
     hardening: opts.hardening ? 0 : null,
     charge: opts.charge ? 0 : null,
+    storm: profileFor(opts.monster).storm ? 1 : null,
     outcome: null,
     hits: [],
     counter: null,
   };
 }
 
-/** Stance cards are numbered I, II and III (p. 6). */
-export const STANCE_LABELS = ['I', 'II', 'III'] as const;
+/** A monster's stance cards: I, II and III (p. 6), or up to V (the Awakened, p. 100). */
+export function stanceLabels(monster: string): string[] {
+  return ['I', 'II', 'III', 'IV', 'V'].slice(0, profileFor(monster).stanceCount ?? 3);
+}
 
-/** The stance after the current one: I, then II, then III, which stays III. Counts stances if the current number isn't one of these. */
+/** The stance after the current one: I, then II, and so on; the last one repeats. Counts stances if the current number isn't one of these. */
 export function nextStanceLabel(fight: Fight): string {
+  const labels = stanceLabels(fight.monster);
   const prev = currentStance(fight)?.label;
-  const i = prev === undefined ? -1 : (STANCE_LABELS as readonly string[]).indexOf(prev);
+  const i = prev === undefined ? -1 : labels.indexOf(prev);
   const next = i >= 0 ? i + 1 : fight.stances.length;
-  return STANCE_LABELS[Math.min(next, STANCE_LABELS.length - 1)];
+  return labels[Math.min(next, labels.length - 1)];
 }
 
 export function blankStance(fight: Fight): Stance {
@@ -214,10 +225,17 @@ export function toughness(fight: Fight): number {
   return stance && !noWounds(fight) ? stance.toughness * fight.players : Infinity;
 }
 
-/** The monster's attack damage: the stance's damage value plus bonus damage tokens. */
+/** The damage value before bonus tokens: from the storm level if there's a Storm track, else the stance card. */
+export function baseDamage(fight: Fight): number {
+  const level = fight.storm;
+  if (level !== null) return STORM_DAMAGE.find(([from]) => level >= from)?.[1] ?? 0;
+  return currentStance(fight)?.damageValue ?? 0;
+}
+
+/** The monster's attack damage: its damage value plus bonus damage tokens. */
 export function attackDamage(fight: Fight): number {
   const stance = currentStance(fight);
-  return stance ? stance.damageValue + stance.bonusDamage : 0;
+  return stance ? baseDamage(fight) + stance.bonusDamage : 0;
 }
 
 export function unleashAt(fight: Fight): number {
@@ -415,6 +433,14 @@ export function changeCharge(fight: Fight, delta: number): Result {
   return { fight: f, events: [{ kind: 'charge', level: f.charge }] };
 }
 
+/** Move the storm marker, 1–10. Starts the track at 1 if the fight didn't have one. */
+export function changeStorm(fight: Fight, delta: number): Result {
+  const f = clone(fight);
+  if (f.outcome) return { fight: f, events: [] };
+  f.storm = clamp((f.storm ?? 1) + delta, 1, STORM_MAX);
+  return { fight: f, events: [{ kind: 'storm', level: f.storm, damage: baseDamage(f) }] };
+}
+
 /** Add or remove Acceleration tokens, 0–4. */
 export function changeAcceleration(fight: Fight, delta: number): Result {
   const f = clone(fight);
@@ -576,6 +602,7 @@ export function describe(e: FightEvent): string {
     case 'hardening': return `Hardening → ${e.level}${e.hardened && !e.was ? ' (Hardened)' : e.was && !e.hardened ? ' (no longer Hardened)' : ''}`;
     case 'acceleration': return `Acceleration → ${e.level}`;
     case 'charge': return `Charge → ${e.level}`;
+    case 'storm': return `Storm → ${e.level} (attack damage ${e.damage})`;
     case 'counter': return `${e.label} → ${e.count} / ${e.target}`;
     case 'healed': return `${e.monster} heals ${e.amount} of ${e.amount + e.left} damage`;
     case 'bonus': return `Bonus damage → +${e.total}`;

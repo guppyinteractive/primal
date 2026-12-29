@@ -11,7 +11,7 @@ import { backUpEverything, backUpPart, currentStatus, messageHtml, statusHtml, t
 import { sectorsSvg } from '../shared/sectors';
 import { classIcon } from '../shared/class-icons';
 import { MONSTERS, trophyFor } from '../shared/game';
-import { monstersWith, profileFor, stanceRulesFor } from '../engine/monsters';
+import { monstersWith, profileFor, profileName, stanceRulesFor } from '../engine/monsters';
 
 type Fight = E.Fight;
 
@@ -251,7 +251,7 @@ function setupView(): string {
         <h1 class="mid">New fight</h1>
         <label class="field"><span class="label">Monster</span>
           <input name="monster" value="${esc(monster)}" placeholder="Monster name" autocomplete="off" list="monsters"></label>
-        <datalist id="monsters">${MONSTERS.map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
+        <datalist id="monsters">${[...MONSTERS, 'The Awakened'].map((m) => `<option value="${esc(m)}"></option>`).join('')}</datalist>
         <fieldset class="field plain"><legend class="label">Players</legend>
           <div class="row">${[1, 2, 3, 4].map((n) => `
             <label class="toggle radio"><input type="radio" name="players" value="${n}" ${n === players ? 'checked' : ''}> ${n}</label>`).join('')}
@@ -280,14 +280,14 @@ const hasHardening = (monster: string) => !!profileFor(monster).hardening;
 const hasCharge = (monster: string) => !!profileFor(monster).charge;
 
 /** A 0–max counter on the monster board (Acceleration, Hardening, Charge, a card's counters). */
-function trackView(f: Fight, name: string, act: string, level: number, max: number): string {
+function trackView(f: Fight, name: string, act: string, level: number, max: number, min = 0): string {
   const pips = Array.from({ length: max }, (_, i) => `<span class="pip ${i < level ? 'on' : ''}"></span>`).join('');
   return `
     <div class="row track">
       <span class="label">${name}</span><span class="mid">${level} / ${max}</span>
       <span class="pips">${pips}</span>
       <span class="spacer"></span>
-      <button class="btn small" data-act="${act}-down" aria-label="${name} minus 1" ${f.outcome || !level ? 'disabled' : ''}>−</button>
+      <button class="btn small" data-act="${act}-down" aria-label="${name} minus 1" ${f.outcome || level <= min ? 'disabled' : ''}>−</button>
       <button class="btn small" data-act="${act}-up" aria-label="${name} plus 1" ${f.outcome || level >= max ? 'disabled' : ''}>+</button>
     </div>`;
 }
@@ -366,7 +366,7 @@ function boardView(f: Fight): string {
         <div class="label spaced">${esc(f.monster)} attack damage</div>
         <div class="row">
           <span class="big">${stance ? E.attackDamage(f) : '—'}</span>
-          ${bonus ? `<span class="note">${stance!.damageValue} + ${bonus} bonus</span>` : ''}
+          ${bonus ? `<span class="note">${E.baseDamage(f)} + ${bonus} bonus</span>` : ''}
           ${stance && !f.outcome ? `<span class="spacer"></span>
             <button class="btn small quiet" data-act="bonus-down" aria-label="Remove a bonus damage token" ${bonus ? '' : 'disabled'}>−</button>
             <button class="btn small quiet" data-act="bonus-up" aria-label="Add a bonus damage token">+ Bonus</button>` : ''}
@@ -386,6 +386,7 @@ function boardView(f: Fight): string {
       <section class="b-states box">
         <div class="label">Monster states</div>
         <div class="row">${chips}<button class="btn quiet small" data-act="pick-state" aria-label="Add a state" ${f.outcome ? 'disabled' : ''}>+ <span class="long">Add </span>state</button></div>
+        ${f.storm === null ? '' : trackView(f, 'Storm', 'storm', f.storm, E.STORM_MAX, 1)}
         ${trackView(f, 'Acceleration', 'acceleration', f.acceleration, E.ACCELERATION_MAX)}
         ${f.hardening === null ? '' : trackView(f, 'Hardening', 'hardening', f.hardening, E.HARDENING_MAX)}
         ${f.charge === null ? '' : trackView(f, 'Charge', 'charge', f.charge, E.CHARGE_MAX)}
@@ -531,6 +532,7 @@ function menuView(f: Fight): string {
       <button class="btn" data-act="edit-stance">Edit current stance</button>
       ${f.hardening === null && !f.outcome ? '<button class="btn" data-act="add-hardening">Add the Hardening track</button>' : ''}
       ${f.charge === null && !f.outcome ? '<button class="btn" data-act="add-charge">Add the Charge track</button>' : ''}
+      ${f.storm === null && !f.outcome && profileFor(f.monster).storm ? '<button class="btn" data-act="add-storm">Add the Storm track</button>' : ''}
       ${f.outcome ? '' : '<button class="btn" data-act="edit-values">Edit values</button>'}
       <button class="btn" data-act="log">Log</button>
       <button class="btn" data-act="backup-all">Back up everything</button>
@@ -581,7 +583,7 @@ function stanceView(f: Fight, mode: 'reveal' | 'edit', d: E.Stance): string {
       ${mode === 'reveal' && f.damage ? `<p class="alert-text"><strong>${f.damage} damage carried over</strong> will be applied when you save.</p>` : ''}
       <div class="two">
         <label class="field"><span class="label">Stance</span>
-          <select name="label">${[...new Set([...E.STANCE_LABELS, d.label])].map((l) =>
+          <select name="label">${[...new Set([...E.stanceLabels(f.monster), d.label])].map((l) =>
             `<option ${l === d.label ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
         ${stanceRulesFor(f.monster, d.label).noWounds ? `<div class="field"><span class="label">Toughness (per player)</span>
           <span class="mid">−</span><span class="note">${esc(f.monster)} cannot be wounded in stance ${esc(d.label)}.</span></div>` : `<label class="field"><span class="label">Toughness (per player)</span>
@@ -590,8 +592,9 @@ function stanceView(f: Fight, mode: 'reveal' | 'edit', d: E.Stance): string {
         <label class="field"><span class="label">Next stance at health</span>
           <input name="progression" type="number" inputmode="numeric" min="0" value="${d.progression ?? ''}" placeholder="Blank = until defeated">
           <span class="note ${badProgression ? 'alert-text' : ''}">Health now ${f.health}. ${badProgression ? 'Should be lower than current health.' : ''}</span></label>
-        <label class="field"><span class="label">${esc(f.monster)} attack damage</span>
-          <input name="damageValue" type="number" inputmode="numeric" min="0" value="${d.damageValue}"></label>
+        ${f.storm !== null ? `<div class="field"><span class="label">${esc(f.monster)} attack damage</span>
+          <span class="mid">${E.baseDamage(f)}</span><span class="note">From storm level ${f.storm}.</span></div>` : `<label class="field"><span class="label">${esc(f.monster)} attack damage</span>
+          <input name="damageValue" type="number" inputmode="numeric" min="0" value="${d.damageValue}"></label>`}
         <label class="field"><span class="label">Shield</span>
           <input name="shield" type="number" inputmode="numeric" min="0" value="${d.shield || ''}" placeholder="None">
           <span class="note">Each hit is reduced by this much (p. 112).</span></label>
@@ -720,6 +723,9 @@ root.addEventListener('click', async (ev) => {
     case 'charge-up': apply(E.changeCharge(f, 1)); break;
     case 'charge-down': apply(E.changeCharge(f, -1)); break;
     case 'add-charge': panel = null; apply(E.changeCharge(f, 0)); break;
+    case 'storm-up': apply(E.changeStorm(f, 1)); break;
+    case 'storm-down': apply(E.changeStorm(f, -1)); break;
+    case 'add-storm': panel = null; apply(E.changeStorm(f, 0)); break;
     case 'counter-up': apply(E.changeCounter(f, 1)); break;
     case 'counter-down': apply(E.changeCounter(f, -1)); break;
     case 'hardened-info': panel = { kind: 'hardened' }; render(); break;
@@ -747,7 +753,7 @@ root.addEventListener('submit', (ev) => {
     case 'setup': {
       const tier = String(data.get('tier') ?? '');
       fight = E.createFight({
-        monster: trophyFor(String(data.get('monster') ?? '')) ?? String(data.get('monster') ?? ''),
+        monster: trophyFor(String(data.get('monster') ?? '')) ?? profileName(String(data.get('monster') ?? '')) ?? String(data.get('monster') ?? ''),
         players: Number(data.get('players') ?? 2),
         startingHealth: Math.max(1, Number(data.get('health')) || E.DEFAULT_HEALTH),
         tier: tier ? Number(tier) : null,
